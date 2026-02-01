@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ROCKETCAT: ORBITAL DEFENSE</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050505; /* Deep Space Black */
+            font-family: 'Press Start 2P', cursive;
+            color: white;
+            user-select: none;
+        }
+
+        #gameCanvas {
+            display: block;
+        }
+
+        /* UI OVERLAY STYLES */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-shadow: 2px 2px 0 #000;
+        }
+
+        .interactive {
+            pointer-events: auto;
+            background: rgba(20, 20, 30, 0.9);
+            border: 4px solid #fff;
+            padding: 20px;
+            text-align: center;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+        }
+
+        h1 { font-size: 32px; color: #FFD700; margin-bottom: 20px; line-height: 1.5; }
+        h2 { font-size: 18px; margin-bottom: 15px; color: #ff6b6b; }
+        p { font-size: 12px; line-height: 1.6; color: #ccc; margin-bottom: 20px; }
+
+        .player-setup {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-bottom: 25px;
+            text-align: left;
+        }
+
+        .slot {
+            padding: 10px;
+            border: 2px solid #555;
+            background: #222;
+        }
+        .slot.active { border-color: #0f0; }
+
+        .btn {
+            background: #333;
+            color: white;
+            border: 2px solid white;
+            padding: 10px 20px;
+            font-family: 'Press Start 2P';
+            cursor: pointer;
+            margin: 5px;
+            font-size: 14px;
+            transition: all 0.1s;
+        }
+        .btn:hover { background: #555; transform: scale(1.05); }
+        .btn:active { transform: scale(0.95); }
+        .btn-toggle { font-size: 10px; padding: 5px 10px; width: 100px; }
+        
+        .p-red { color: #ff4444; }
+        .p-green { color: #44ff44; }
+        .p-blue { color: #4444ff; }
+        .p-yellow { color: #ffff44; }
+
+        #hud {
+            position: absolute;
+            top: 10px;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            display: none;
+        }
+        #timer { font-size: 24px; color: #fff; }
+        #difficulty { font-size: 10px; color: #aaa; margin-top: 5px; }
+
+        #pauseBtn {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 100;
+            pointer-events: auto;
+            display: none;
+        }
+
+        .hidden { display: none !important; }
+
+    </style>
+</head>
+<body>
+
+    <button id="pauseBtn" class="btn">||</button>
+
+    <div id="hud">
+        <div id="timer">00:00</div>
+        <div id="difficulty">THREAT LEVEL: 1</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="menuScreen" class="ui-layer">
+        <div class="interactive">
+            <h1>ROCKETCAT:<br>ORBITAL DEFENSE</h1>
+            <p>Defense your cat. Items: Speed(Bolt), Gun(Bullet), Shield(Heart).</p>
+            
+            <div class="player-setup">
+                <div class="slot" style="border-color: #ff4444;">
+                    <span class="p-red">P1 (Red)</span><br>
+                    <span style="font-size:8px">Control: W / 1</span><br>
+                    <button class="btn btn-toggle" id="btnP1" onclick="togglePlayer(0)">HUMAN</button>
+                </div>
+                <div class="slot" style="border-color: #44ff44;">
+                    <span class="p-green">P2 (Green)</span><br>
+                    <span style="font-size:8px">Control: UP / 2</span><br>
+                    <button class="btn btn-toggle" id="btnP2" onclick="togglePlayer(1)">HUMAN</button>
+                </div>
+                <div class="slot" style="border-color: #4444ff;">
+                    <span class="p-blue">P3 (Blue)</span><br>
+                    <span style="font-size:8px">Control: X / 3</span><br>
+                    <button class="btn btn-toggle" id="btnP3" onclick="togglePlayer(2)">CPU</button>
+                </div>
+                <div class="slot" style="border-color: #ffff44;">
+                    <span class="p-yellow">P4 (Yellow)</span><br>
+                    <span style="font-size:8px">Control: L / 4</span><br>
+                    <button class="btn btn-toggle" id="btnP4" onclick="togglePlayer(3)">OFF</button>
+                </div>
+            </div>
+
+            <button class="btn" onclick="startGame()">START MISSION</button>
+        </div>
+    </div>
+
+    <div id="gameOverScreen" class="ui-layer hidden">
+        <div class="interactive">
+            <h1>MISSION ENDED</h1>
+            <h2 id="winnerText"></h2>
+            <p id="survivalTime"></p>
+            <button class="btn" onclick="resetGame()">RETRY</button>
+        </div>
+    </div>
+
+    <div id="pauseScreen" class="ui-layer hidden">
+        <div class="interactive">
+            <h1>PAUSED</h1>
+            <button class="btn" onclick="togglePause()">RESUME</button>
+            <button class="btn" onclick="resetGame()">QUIT</button>
+        </div>
+    </div>
+
+<script>
+/**
+ * ROCKETCAT: ORBITAL DEFENSE
+ * Senior Game Dev & Lead Pixel Artist Implementation
+ */
+
+// --- CONFIGURATION ---
+const CONFIG = {
+    screenPadding: 180,
+    basePlanetRadius: 40,
+    catOrbitRadius: 75,
+    catRadius: 22,
+    rocketOrbitRadius: 42,
+    rocketRadius: 15,
+    asteroidBaseSpeed: 2.5, // Adjusted for playability
+    rotationSpeedCat: 0.015,
+    rotationSpeedRocketBase: 0.08,
+    difficultyInterval: 15000, // 15s
+    spawnRateInitial: 70, // Frames
+    colors: ['#ff4444', '#44ff44', '#4444ff', '#ffff44']
+};
+
+// --- GLOBAL STATE ---
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let gameState = 'MENU'; // MENU, PLAYING, PAUSED, GAMEOVER
+let lastTime = 0;
+let gameTime = 0;
+let difficultyLevel = 1;
+let spawnTimer = 0;
+let currentSpawnRate = CONFIG.spawnRateInitial;
+let asteroidSpeedMultiplier = 1.0;
+
+// Entities
+let players = [];
+let asteroids = [];
+let particles = [];
+let items = [];
+let bullets = [];
+
+// Player Setup State (0: Human, 1: CPU, 2: Off)
+let playerSetup = [0, 0, 1, 2]; // Default: P1 Human, P2 Human, P3 CPU, P4 Off
+
+// --- INPUT HANDLING ---
+const keys = {};
+
+window.addEventListener('keydown', (e) => {
+    keys[e.key] = true;
+    keys[e.code] = true;
+
+    // Pause Toggle
+    if (e.key.toLowerCase() === 'p') togglePause();
+
+    // Game Controls (Only if Playing)
+    if (gameState === 'PLAYING') {
+        // P1: W or 1
+        if (e.key === 'w' || e.key === 'W' || e.key === '1') triggerAction(0);
+        // P2: ArrowUp or 2
+        if (e.key === 'ArrowUp' || e.key === '2') triggerAction(1);
+        // P3: x or 3
+        if (e.key === 'x' || e.key === 'X' || e.key === '3') triggerAction(2);
+        // P4: l or 4
+        if (e.key === 'l' || e.key === 'L' || e.key === '4') triggerAction(3);
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    keys[e.key] = false;
+    keys[e.code] = false;
+});
+
+function triggerAction(id) {
+    if (players[id] && players[id].alive && players[id].type === 'HUMAN') {
+        players[id].reverseRocket();
+        players[id].shoot();
+    }
+}
+
+// --- UTILS ---
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function distance(x1, y1, x2, y2) {
+    return Math.sqrt((x2-x1)**2 + (y2-y1)**2);
+}
+
+function randRange(min, max) { return Math.random() * (max - min) + min; }
+
+// --- PIXEL ART RENDERING FUNCTIONS ---
+// Helper to draw a pixel rect
+function drawPixel(ctx, x, y, size, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, size, size);
+}
+
+// 1. THE CAT (Pear Shape, White, Happy Eyes)
+function drawCat(ctx, x, y, size, colorId, hasShield) {
+    ctx.save();
+    ctx.translate(x, y);
+    const s = size / 20; // scale factor based on grid 20x20
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(0, 8*s, 10*s, 4*s, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Shield Effect
+    if (hasShield) {
+        ctx.strokeStyle = '#00ffff';
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.6 + Math.sin(Date.now() / 200) * 0.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.3, 0, Math.PI*2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(0, 255, 255, 0.1)';
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+    }
+
+    // Body (Pear Shape - White)
+    ctx.fillStyle = '#FFFFFF';
+    // Bottom part (Fat)
+    ctx.fillRect(-9*s, -2*s, 18*s, 12*s);
+    ctx.fillRect(-11*s, 2*s, 2*s, 8*s); // Side bumps
+    ctx.fillRect(9*s, 2*s, 2*s, 8*s);
+    // Head part (Smaller)
+    ctx.fillRect(-7*s, -10*s, 14*s, 10*s);
+
+    // Ears (Color Coded)
+    ctx.fillStyle = CONFIG.colors[colorId];
+    // Left Ear
+    ctx.beginPath();
+    ctx.moveTo(-6*s, -10*s);
+    ctx.lineTo(-9*s, -15*s);
+    ctx.lineTo(-3*s, -10*s);
+    ctx.fill();
+    // Right Ear
+    ctx.beginPath();
+    ctx.moveTo(6*s, -10*s);
+    ctx.lineTo(9*s, -15*s);
+    ctx.lineTo(3*s, -10*s);
+    ctx.fill();
+
+    // Face Details
+    ctx.fillStyle = '#333';
+    
+    // Eyes (^)
+    ctx.lineWidth = 2 * s;
+    ctx.strokeStyle = '#333';
+    ctx.lineCap = 'round';
+    
+    // Left Eye
+    ctx.beginPath();
+    ctx.moveTo(-6*s, -4*s);
+    ctx.lineTo(-4*s, -6*s);
+    ctx.lineTo(-2*s, -4*s);
+    ctx.stroke();
+
+    // Right Eye
+    ctx.beginPath();
+    ctx.moveTo(2*s, -4*s);
+    ctx.lineTo(4*s, -6*s);
+    ctx.lineTo(6*s, -4*s);
+    ctx.stroke();
+
+    // Blush (Pink)
+    ctx.fillStyle = '#ffb7b2';
+    ctx.fillRect(-7*s, -2*s, 3*s, 2*s);
+    ctx.fillRect(4*s, -2*s, 3*s, 2*s);
+
+    // Mouth ('w')
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 1.5 * s;
+    ctx.beginPath();
+    ctx.moveTo(-2*s, -1*s);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(2*s, -1*s);
+    ctx.stroke();
+
+    // Paws (raised like in image)
+    ctx.fillStyle = '#eee';
+    ctx.fillRect(-10*s, 0, 4*s, 4*s);
+    ctx.fillRect(6*s, 4*s, 4*s, 4*s);
+
+    ctx.restore();
+}
+
+// 2. THE ROCKET (Egg Shape, White/Red, Cyan Window)
+function drawRocket(ctx, x, y, angle, size, hasSpeed) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle); // Rotate so nose points OUT
+    const s = size / 14;
+
+    // Speed Trail Effect
+    if (hasSpeed) {
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = '#00ffff';
+        ctx.fillRect(-6*s, 8*s, 12*s, 10*s); // After image
+        ctx.globalAlpha = 1.0;
+    }
+
+    // Fins (Red)
+    ctx.fillStyle = '#e63946';
+    ctx.beginPath();
+    ctx.moveTo(-6*s, 4*s);
+    ctx.lineTo(-9*s, 10*s); // Left wing
+    ctx.lineTo(-4*s, 8*s);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6*s, 4*s);
+    ctx.lineTo(9*s, 10*s); // Right wing
+    ctx.lineTo(4*s, 8*s);
+    ctx.fill();
+
+    // Thruster (Flickering Yellow/Orange)
+    const flicker = Math.random() > 0.5 ? '#ffcc00' : '#ff9900';
+    ctx.fillStyle = flicker;
+    ctx.fillRect(-3*s, 8*s, 6*s, 4*s + Math.random()*4*s);
+
+    // Body (White Egg)
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 6*s, 9*s, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Nose Cone (Red)
+    ctx.fillStyle = '#e63946';
+    ctx.beginPath();
+    ctx.arc(0, -5*s, 4*s, Math.PI, 0);
+    ctx.fill();
+
+    // Window (Cyan with glint)
+    ctx.fillStyle = '#00bbff';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3*s, 0, Math.PI*2);
+    ctx.fill();
+    // Glint
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-1*s, -1*s, 1.5*s, 1.5*s);
+
+    ctx.restore();
+}
+
+// 3. THE PLANET (Pixel Shaded)
+function drawPlanet(ctx, x, y, radius, type) {
+    ctx.save();
+    ctx.translate(x, y);
+    
+    let baseColor, darkColor, detailColor;
+    // Types: 0: Volcanic, 1: Earth, 2: Ice, 3: Gas
+    if (type === 0) { baseColor = '#c0392b'; darkColor = '#922b21'; detailColor = '#e67e22'; }
+    else if (type === 1) { baseColor = '#27ae60'; darkColor = '#1e8449'; detailColor = '#2980b9'; }
+    else if (type === 2) { baseColor = '#aed6f1'; darkColor = '#5dade2'; detailColor = '#ffffff'; }
+    else { baseColor = '#f1c40f'; darkColor = '#d4ac0d'; detailColor = '#ba4a00'; }
+
+    // Base Circle
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI*2);
+    ctx.fillStyle = baseColor;
+    ctx.fill();
+
+    // Shading (Bottom Right crescent)
+    ctx.clip(); // Clip to circle
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.arc(radius*0.3, radius*0.3, radius, 0, Math.PI*2);
+    ctx.fill();
+
+    // Details (Stripes or Patches) - Pseudo Pixel Art
+    ctx.fillStyle = detailColor;
+    if (type === 3) { // Gas stripes
+        ctx.fillRect(-radius, -radius*0.5, radius*2, radius*0.2);
+        ctx.fillRect(-radius, radius*0.2, radius*2, radius*0.1);
+    } else { // Patches
+        ctx.fillRect(-radius*0.5, -radius*0.5, radius*0.4, radius*0.3);
+        ctx.fillRect(radius*0.2, radius*0.4, radius*0.5, radius*0.2);
+    }
+
+    ctx.restore();
+}
+
+// 4. ASTEROID (Flaming Meteor)
+function drawAsteroid(ctx, x, y, radius, angle) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Trail is handled by Particle System, but we draw the head here
+    // Rock Body
+    ctx.fillStyle = '#6e5c53';
+    ctx.beginPath();
+    ctx.moveTo(-radius, 0);
+    ctx.lineTo(-radius*0.5, -radius);
+    ctx.lineTo(radius*0.5, -radius*0.8);
+    ctx.lineTo(radius, 0);
+    ctx.lineTo(radius*0.5, radius*0.9);
+    ctx.lineTo(-radius*0.6, radius*0.7);
+    ctx.closePath();
+    ctx.fill();
+
+    // Craters
+    ctx.fillStyle = '#4a3b36';
+    ctx.fillRect(-radius*0.4, -radius*0.2, radius*0.3, radius*0.3);
+    ctx.fillRect(radius*0.2, radius*0.2, radius*0.2, radius*0.2);
+
+    ctx.restore();
+}
+
+// --- CLASSES ---
+
+class Particle {
+    constructor(x, y, color, size, life, speedX, speedY) {
+        this.x = x; this.y = y;
+        this.color = color;
+        this.size = size;
+        this.maxLife = life;
+        this.life = life;
+        this.vx = speedX;
+        this.vy = speedY;
+    }
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life--;
+        this.size *= 0.95;
+    }
+    draw(ctx) {
+        ctx.globalAlpha = this.life / this.maxLife;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        ctx.globalAlpha = 1.0;
+    }
+}
+
+class Item {
+    constructor(x, y) {
+        this.x = x; this.y = y;
+        this.type = Math.random() < 0.33 ? 'SPEED' : (Math.random() < 0.5 ? 'GUN' : 'SHIELD');
+        this.life = 400;
+        this.radius = 12;
+        this.floatOffset = Math.random() * Math.PI * 2;
+    }
+    update() {
+        this.life--;
+        this.floatOffset += 0.05;
+    }
+    draw(ctx) {
+        const floatY = Math.sin(this.floatOffset) * 3;
+        ctx.save();
+        ctx.translate(this.x, this.y + floatY);
+        
+        // Bubble background
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.beginPath(); ctx.arc(0,0, this.radius, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.stroke();
+
+        ctx.font = '12px "Press Start 2P"';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        
+        if (this.type === 'SPEED') ctx.fillText('⚡', 0, 2); // Bolt
+        else if (this.type === 'GUN') ctx.fillText('🔫', 0, 2); // Gun
+        else ctx.fillText('🛡️', 0, 2); // Shield
+
+        ctx.restore();
+    }
+}
+
+class Bullet {
+    constructor(x, y, angle) {
+        this.x = x; this.y = y;
+        this.vx = Math.cos(angle) * 6;
+        this.vy = Math.sin(angle) * 6;
+        this.life = 100;
+        this.radius = 4;
+    }
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life--;
+    }
+    draw(ctx) {
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
+    }
+}
+
+class Asteroid {
+    constructor(targetPlayer) {
+        // Spawn from edge of screen
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.max(canvas.width, canvas.height) * 0.8;
+        this.x = (canvas.width/2) + Math.cos(angle) * dist;
+        this.y = (canvas.height/2) + Math.sin(angle) * dist;
+        
+        this.radius = randRange(10, 18);
+        this.active = true;
+        
+        // Aim at a specific player's planet
+        this.target = targetPlayer;
+        const dx = targetPlayer.cx - this.x;
+        const dy = targetPlayer.cy - this.y;
+        const distance = Math.sqrt(dx*dx + dy*dy);
+        
+        this.speed = CONFIG.asteroidBaseSpeed * asteroidSpeedMultiplier;
+        this.vx = (dx / distance) * this.speed;
+        this.vy = (dy / distance) * this.speed;
+        
+        this.rotation = 0;
+        this.rotSpeed = randRange(-0.1, 0.1);
+    }
+
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.rotation += this.rotSpeed;
+
+        // Trail Particles (Fire)
+        if (Math.random() < 0.5) {
+            const color = ['#ff0000', '#ff8800', '#ffff00'][Math.floor(Math.random()*3)];
+            particles.push(new Particle(
+                this.x + randRange(-5,5), 
+                this.y + randRange(-5,5), 
+                color, randRange(2,5), 20, 
+                -this.vx*0.2, -this.vy*0.2
+            ));
+        }
+
+        // Boundary check (clean up if too far)
+        if (this.x < -1000 || this.x > canvas.width + 1000) this.active = false;
+    }
+
+    draw(ctx) {
+        // Flip angle for visual so tail is back
+        const moveAngle = Math.atan2(this.vy, this.vx);
+        drawAsteroid(ctx, this.x, this.y, this.radius, this.rotation);
+    }
+}
+
+class Player {
+    constructor(id, type, cx, cy, scale) {
+        this.id = id;
+        this.type = type; // 'HUMAN', 'CPU', 'OFF'
+        this.cx = cx; // Planet Center X
+        this.cy = cy; // Planet Center Y
+        this.scale = scale; // Visual scale factor
+        
+        this.alive = true;
+        
+        // Cat props
+        this.catAngle = 0;
+        
+        // Rocket props
+        this.rocketAngleRel = 0; // Relative to Cat
+        this.rocketDir = 1; // 1 or -1
+        this.rocketSpeed = CONFIG.rotationSpeedRocketBase;
+        
+        // Items
+        this.shield = false;
+        this.ammo = 0;
+        this.speedBoostTimer = 0;
+    }
+
+    update() {
+        if (!this.alive) return;
+
+        // Orbit Logic
+        // 1. Cat orbits Planet
+        this.catAngle += CONFIG.rotationSpeedCat;
+        this.catX = this.cx + Math.cos(this.catAngle) * CONFIG.catOrbitRadius * this.scale;
+        this.catY = this.cy + Math.sin(this.catAngle) * CONFIG.catOrbitRadius * this.scale;
+
+        // 2. Rocket orbits Cat
+        // Handle Speed Item
+        let speed = this.rocketSpeed;
+        if (this.speedBoostTimer > 0) {
+            speed *= 1.8;
+            this.speedBoostTimer--;
+        }
+
+        this.rocketAngleRel += speed * this.rocketDir;
+        // Absolute Angle for position
+        const rocketAbsAngle = this.catAngle + this.rocketAngleRel; 
+        
+        this.rocketX = this.catX + Math.cos(rocketAbsAngle) * CONFIG.rocketOrbitRadius * this.scale;
+        this.rocketY = this.catY + Math.sin(rocketAbsAngle) * CONFIG.rocketOrbitRadius * this.scale;
+        
+        // Rocket Rotation (Nose pointing out from Cat)
+        this.rocketVisualAngle = Math.atan2(this.rocketY - this.catY, this.rocketX - this.catX);
+
+        // AI LOGIC
+        if (this.type === 'CPU') {
+            this.aiUpdate();
+        }
+    }
+
+    aiUpdate() {
+        // Simple Defensive AI
+        // Check for incoming asteroids near Rocket
+        let danger = false;
+        let shootable = false;
+
+        for (let a of asteroids) {
+            if (!a.active) continue;
+            const dRocket = distance(this.rocketX, this.rocketY, a.x, a.y);
+            
+            // Panic Range
+            if (dRocket < 80 * this.scale) {
+                // Determine if we are moving TOWARDS or AWAY from asteroid
+                // Simplified: Just toggle if too close
+                if (Math.random() < 0.1) this.reverseRocket();
+            }
+
+            // Shooting Logic
+            if (this.ammo > 0) {
+                // Vector to asteroid
+                const angleToAsteroid = Math.atan2(a.y - this.rocketY, a.x - this.rocketX);
+                // Difference between facing angle and asteroid angle
+                let diff = Math.abs(this.rocketVisualAngle - angleToAsteroid);
+                while(diff > Math.PI) diff -= Math.PI*2;
+                diff = Math.abs(diff);
+
+                if (diff < 0.2) { // roughly aiming
+                    this.shoot();
+                }
+            }
+        }
+    }
+
+    reverseRocket() {
+        this.rocketDir *= -1;
+    }
+
+    shoot() {
+        if (this.ammo > 0) {
+            this.ammo--;
+            bullets.push(new Bullet(this.rocketX, this.rocketY, this.rocketVisualAngle));
+        }
+    }
+
+    draw(ctx) {
+        if (!this.alive) return;
+
+        // 1. Planet
+        drawPlanet(ctx, this.cx, this.cy, CONFIG.basePlanetRadius * this.scale, this.id);
+        
+        // Draw ammo indicator on planet
+        if (this.ammo > 0) {
+            ctx.fillStyle = '#fff';
+            for(let i=0; i<this.ammo; i++) {
+                ctx.beginPath();
+                ctx.arc(this.cx - 10 + i*10, this.cy, 3, 0, Math.PI*2);
+                ctx.fill();
+            }
+        }
+
+        // 2. Cat
+        drawCat(ctx, this.catX, this.catY, CONFIG.catRadius * this.scale * 2, this.id, this.shield);
+
+        // 3. Rocket
+        drawRocket(ctx, this.rocketX, this.rocketY, this.rocketVisualAngle, CONFIG.rocketRadius * this.scale * 2, this.speedBoostTimer > 0);
+    }
+}
+
+
+// --- MAIN GAME LOOP LOGIC ---
+
+function spawnAsteroid() {
+    // Pick a living target
+    const targets = players.filter(p => p.alive && p.type !== 'OFF');
+    if (targets.length === 0) return;
+    
+    const target = targets[Math.floor(Math.random() * targets.length)];
+    asteroids.push(new Asteroid(target));
+}
+
+function checkCollisions() {
+    for (let p of players) {
+        if (!p.alive || p.type === 'OFF') continue;
+
+        // Radius squared for performance
+        const pR = CONFIG.basePlanetRadius * p.scale;
+        const cR = CONFIG.catRadius * p.scale;
+        const rR = CONFIG.rocketRadius * p.scale;
+
+        // 1. Items vs Rocket
+        for (let i = items.length - 1; i >= 0; i--) {
+            const item = items[i];
+            if (distance(p.rocketX, p.rocketY, item.x, item.y) < rR + 15) {
+                // Collect
+                if (item.type === 'SPEED') p.speedBoostTimer = 300; // 5s
+                if (item.type === 'GUN') p.ammo = Math.min(p.ammo + 3, 6);
+                if (item.type === 'SHIELD') p.shield = true;
+                items.splice(i, 1);
+            }
+        }
+
+        for (let i = asteroids.length - 1; i >= 0; i--) {
+            const a = asteroids[i];
+            if (!a.active) continue;
+
+            // 2. Asteroid vs Planet (Bounce)
+            const dPlanet = distance(a.x, a.y, p.cx, p.cy);
+            if (dPlanet < pR + a.radius) {
+                // Simple bounce: reverse velocity vector roughly away from planet center
+                const nx = (a.x - p.cx) / dPlanet;
+                const ny = (a.y - p.cy) / dPlanet;
+                // Reflect velocity: v' = v - 2(v.n)n
+                const dot = a.vx * nx + a.vy * ny;
+                a.vx = a.vx - 2 * dot * nx;
+                a.vy = a.vy - 2 * dot * ny;
+                // Push out slightly to prevent sticking
+                a.x += nx * 2;
+                a.y += ny * 2;
+                continue; 
+            }
+
+            // 3. Asteroid vs Rocket (Destroy Asteroid, Maybe Drop Item)
+            if (distance(a.x, a.y, p.rocketX, p.rocketY) < rR + a.radius) {
+                destroyAsteroid(i, true); // true = can drop item
+                continue;
+            }
+
+            // 4. Asteroid vs Cat (Damage)
+            if (distance(a.x, a.y, p.catX, p.catY) < cR + a.radius) {
+                destroyAsteroid(i, false);
+                if (p.shield) {
+                    p.shield = false;
+                    // Shield break effect
+                    for(let k=0; k<10; k++) particles.push(new Particle(p.catX, p.catY, 'cyan', 3, 20, randRange(-5,5), randRange(-5,5)));
+                } else {
+                    p.alive = false;
+                    createExplosion(p.catX, p.catY, '#fff');
+                    checkWinCondition();
+                }
+                continue;
+            }
+        }
+    }
+
+    // 5. Bullets vs Asteroids
+    for (let b = bullets.length -1; b >= 0; b--) {
+        const bul = bullets[b];
+        let hit = false;
+        for (let aIdx = asteroids.length -1; aIdx >= 0; aIdx--) {
+            const ast = asteroids[aIdx];
+            if (distance(bul.x, bul.y, ast.x, ast.y) < ast.radius + bul.radius) {
+                destroyAsteroid(aIdx, true);
+                hit = true;
+                break;
+            }
+        }
+        if (hit) bullets.splice(b, 1);
+    }
+}
+
+function destroyAsteroid(index, canDrop) {
+    const a = asteroids[index];
+    createExplosion(a.x, a.y, '#aa5500');
+    
+    // Drop Item
+    if (canDrop && Math.random() < 0.35) {
+        items.push(new Item(a.x, a.y));
+    }
+    
+    asteroids.splice(index, 1);
+}
+
+function createExplosion(x, y, color) {
+    for(let i=0; i<15; i++) {
+        particles.push(new Particle(x, y, color, randRange(2,6), 30, randRange(-4,4), randRange(-4,4)));
+    }
+}
+
+function checkWinCondition() {
+    const activeSurvivors = players.filter(p => p.alive && p.type !== 'OFF');
+    
+    // If only 1 survivor left (and we started with > 1)
+    const initialPlayers = players.filter(p => p.type !== 'OFF').length;
+
+    if (activeSurvivors.length <= 1 && initialPlayers > 1) {
+        endGame(activeSurvivors.length === 1 ? `PLAYER ${activeSurvivors[0].id + 1} WINS!` : "DRAW!");
+    } 
+    // If solo play
+    else if (activeSurvivors.length === 0 && initialPlayers === 1) {
+        endGame("MISSION FAILED");
+    }
+}
+
+function endGame(msg) {
+    gameState = 'GAMEOVER';
+    document.getElementById('gameOverScreen').classList.remove('hidden');
+    document.getElementById('winnerText').innerText = msg;
+    
+    const minutes = Math.floor(gameTime / 60000);
+    const seconds = Math.floor((gameTime % 60000) / 1000);
+    document.getElementById('survivalTime').innerText = `Time: ${minutes}:${seconds < 10 ? '0'+seconds : seconds}`;
+    document.getElementById('pauseBtn').style.display = 'none';
+    document.getElementById('hud').style.display = 'none';
+}
+
+function gameLoop(timestamp) {
+    if (gameState !== 'PLAYING') return;
+    
+    const dt = timestamp - lastTime;
+    lastTime = timestamp;
+    gameTime += dt;
+
+    // Difficulty Ramping
+    if (Math.floor(gameTime / CONFIG.difficultyInterval) > difficultyLevel - 1) {
+        difficultyLevel++;
+        asteroidSpeedMultiplier += 0.1;
+        currentSpawnRate = Math.max(20, currentSpawnRate * 0.9);
+        
+        // Notify UI
+        const diffEl = document.getElementById('difficulty');
+        diffEl.innerText = `THREAT LEVEL: ${difficultyLevel}`;
+        diffEl.style.color = '#ff0000';
+        setTimeout(() => diffEl.style.color = '#aaa', 500);
+    }
+
+    // Timer UI
+    const totalSecs = Math.floor(gameTime / 1000);
+    const m = Math.floor(totalSecs / 60);
+    const s = totalSecs % 60;
+    document.getElementById('timer').innerText = `${m < 10 ? '0'+m : m}:${s < 10 ? '0'+s : s}`;
+
+    // Update
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Spawning
+    spawnTimer++;
+    if (spawnTimer > currentSpawnRate) {
+        spawnAsteroid();
+        spawnTimer = 0;
+    }
+
+    // Updates & Draws
+    players.forEach(p => { p.update(); p.draw(ctx); });
+    
+    items.forEach((item, i) => { 
+        item.update(); 
+        item.draw(ctx);
+        if (item.life <= 0) items.splice(i, 1);
+    });
+
+    asteroids.forEach(a => { a.update(); a.draw(ctx); });
+    bullets.forEach((b, i) => { 
+        b.update(); 
+        b.draw(ctx); 
+        if(b.life<=0 || b.x<0 || b.x>canvas.width || b.y<0 || b.y>canvas.height) bullets.splice(i, 1);
+    });
+    
+    particles.forEach((p, i) => { 
+        p.update(); 
+        p.draw(ctx); 
+        if (p.life <= 0) particles.splice(i, 1);
+    });
+
+    checkCollisions();
+
+    requestAnimationFrame(gameLoop);
+}
+
+// --- MENU FUNCTIONS ---
+
+function togglePlayer(id) {
+    // Cycle: HUMAN (0) -> CPU (1) -> OFF (2) -> HUMAN (0)
+    playerSetup[id] = (playerSetup[id] + 1) % 3;
+    const btn = document.getElementById(`btnP${id+1}`);
+    const slot = btn.parentElement;
+    
+    if (playerSetup[id] === 0) {
+        btn.innerText = "HUMAN";
+        slot.style.opacity = "1";
+    } else if (playerSetup[id] === 1) {
+        btn.innerText = "CPU";
+        slot.style.opacity = "1";
+    } else {
+        btn.innerText = "OFF";
+        slot.style.opacity = "0.4";
+    }
+}
+
+function startGame() {
+    // Count active players
+    const activeCount = playerSetup.filter(x => x !== 2).length;
+    if (activeCount === 0) { alert("Need at least 1 player!"); return; }
+
+    // Init Logic
+    players = [];
+    asteroids = [];
+    particles = [];
+    items = [];
+    bullets = [];
+    gameTime = 0;
+    difficultyLevel = 1;
+    asteroidSpeedMultiplier = 1.0;
+    currentSpawnRate = CONFIG.spawnRateInitial;
+    lastTime = performance.now();
+
+    // Map Setup Calculation
+    const w = canvas.width;
+    const h = canvas.height;
+    
+    // Dynamic Scaling logic
+    let scale = 1.0;
+    if (activeCount <= 2) scale = 1.5;
+
+    // Define positions (Corners)
+    // P1: TL, P2: TR, P3: BL, P4: BR
+    // Adjust padding based on scale to keep them on screen
+    const padX = w * 0.25;
+    const padY = h * 0.25;
+
+    const positions = [
+        {x: padX, y: padY},           // P1
+        {x: w - padX, y: padY},       // P2
+        {x: padX, y: h - padY},       // P3
+        {x: w - padX, y: h - padY}    // P4
+    ];
+    
+    // Special case for 2 players (Center them horizontally?)
+    // Requirement says "Scale 1.5". Let's stick to corners but brought inward if needed.
+    // Actually, sticking to the corners with scaling is safer for the orbit collision.
+
+    for(let i=0; i<4; i++) {
+        let typeStr = 'OFF';
+        if (playerSetup[i] === 0) typeStr = 'HUMAN';
+        if (playerSetup[i] === 1) typeStr = 'CPU';
+        
+        if (typeStr !== 'OFF') {
+            players.push(new Player(i, typeStr, positions[i].x, positions[i].y, scale));
+        } else {
+            // Push dummy inactive player to keep index alignment or handle differently
+            players.push(new Player(i, 'OFF', 0, 0, 1));
+            players[i].alive = false;
+        }
+    }
+
+    gameState = 'PLAYING';
+    document.getElementById('menuScreen').classList.add('hidden');
+    document.getElementById('hud').style.display = 'block';
+    document.getElementById('pauseBtn').style.display = 'block';
+    document.getElementById('pauseBtn').innerText = '||';
+    
+    requestAnimationFrame(gameLoop);
+}
+
+function togglePause() {
+    if (gameState === 'PLAYING') {
+        gameState = 'PAUSED';
+        document.getElementById('pauseScreen').classList.remove('hidden');
+    } else if (gameState === 'PAUSED') {
+        gameState = 'PLAYING';
+        document.getElementById('pauseScreen').classList.add('hidden');
+        lastTime = performance.now();
+        requestAnimationFrame(gameLoop);
+    }
+}
+
+function resetGame() {
+    gameState = 'MENU';
+    document.getElementById('menuScreen').classList.remove('hidden');
+    document.getElementById('gameOverScreen').classList.add('hidden');
+    document.getElementById('pauseScreen').classList.add('hidden');
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('pauseBtn').style.display = 'none';
+    ctx.clearRect(0,0,canvas.width, canvas.height);
+}
+
+</script>
+</body>
+</html>
